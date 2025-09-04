@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Extractor de Precios</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .container {
+            max-width: 600px;
+        }
+        video {
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-2">
+
+    <!-- Contenedor Principal de la Aplicación -->
+    <div class="container bg-white p-4 rounded-3xl shadow-lg w-full">
+        <h1 class="text-2xl font-bold text-center text-gray-800 mb-4">Extractor de Precios</h1>
+
+        <!-- Video y Canvas para la Cámara -->
+        <div class="mb-4 relative max-h-60 overflow-hidden">
+            <video id="videoElement" class="w-full h-full rounded-xl object-cover" autoplay playsinline></video>
+            <canvas id="canvasElement" class="hidden"></canvas>
+            <div id="loadingIndicator" class="absolute inset-0 flex items-center justify-center bg-white bg-opacity-75 rounded-xl hidden">
+                <div class="animate-spin rounded-full h-10 w-10 border-4 border-blue-500 border-t-transparent"></div>
+            </div>
+        </div>
+
+        <!-- Visualización de Resultados -->
+        <div class="mb-4">
+            <p class="text-lg font-medium text-gray-700 mb-2">Datos extraídos:</p>
+            <div class="flex flex-col sm:flex-row gap-2 mb-2">
+                <div class="relative w-full">
+                    <label for="productNameInput" class="block text-sm font-medium text-gray-500 mb-1">Nombre del Producto</label>
+                    <input type="text" id="productNameInput" class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800 font-bold text-lg" placeholder="Esperando captura...">
+                </div>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2 mb-2">
+                <div class="relative w-full">
+                    <label for="oldPriceInput" class="block text-sm font-medium text-gray-500 mb-1">Precio Anterior</label>
+                    <input type="text" id="oldPriceInput" class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800 font-bold text-lg" readonly placeholder="Esperando captura...">
+                </div>
+                <div class="relative w-full">
+                    <label for="newPriceInput" class="block text-sm font-medium text-gray-500 mb-1">Precio Nuevo</label>
+                    <input type="text" id="newPriceInput" class="w-full px-3 py-2 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-800 font-bold text-lg" readonly placeholder="Esperando captura...">
+                </div>
+            </div>
+        </div>
+        
+        <!-- Botones de Acción -->
+        <div class="flex flex-col sm:flex-row gap-2 mb-4">
+            <button id="captureButton" class="w-full bg-blue-600 text-white font-semibold py-3 px-6 rounded-full shadow-md hover:bg-blue-700 transition-colors">
+                Capturar Precios
+            </button>
+            <button id="addToListButton" class="w-full bg-blue-500 text-white font-bold py-2 px-4 rounded-full shadow-md hover:bg-blue-600 transition-colors opacity-0 pointer-events-none">
+                Agregar a la Lista
+            </button>
+            <button id="toggleCameraButton" class="w-full bg-gray-500 text-white font-semibold py-3 px-6 rounded-full shadow-md hover:bg-gray-600 transition-colors">
+                Apagar Cámara
+            </button>
+        </div>
+
+        <!-- Sección de Exportación -->
+        <div class="mb-4">
+            <h2 class="text-xl font-bold text-gray-800 mb-2">Datos Recopilados</h2>
+            <div class="flex flex-col sm:flex-row gap-2 mb-2">
+                <button id="copyButton" class="w-full sm:w-1/3 bg-green-500 text-white text-sm font-bold py-2 px-4 rounded-full shadow-md hover:bg-green-600 transition-colors">
+                    Copiar
+                </button>
+                <button id="downloadButton" class="w-full sm:w-1/3 bg-purple-500 text-white text-sm font-bold py-2 px-4 rounded-full shadow-md hover:bg-purple-600 transition-colors">
+                    Descargar CSV
+                </button>
+                <button id="clearTableButton" class="w-full sm:w-1/3 bg-red-500 text-white text-sm font-bold py-2 px-4 rounded-full shadow-md hover:bg-red-600 transition-colors">
+                    Borrar Todo
+                </button>
+            </div>
+            <div id="priceTableContainer" class="bg-gray-100 p-2 rounded-xl max-h-48 overflow-y-auto border border-gray-200">
+                <table id="priceTable" class="w-full text-left table-auto">
+                    <thead>
+                        <tr class="bg-gray-200">
+                            <th class="px-2 py-1 text-xs font-semibold text-gray-600 uppercase tracking-wider rounded-tl-xl">Producto</th>
+                            <th class="px-2 py-1 text-xs font-semibold text-gray-600 uppercase tracking-wider">Precio Anterior</th>
+                            <th class="px-2 py-1 text-xs font-semibold text-gray-600 uppercase tracking-wider rounded-tr-xl">Precio Nuevo</th>
+                        </tr>
+                    </thead>
+                    <tbody id="priceTableBody">
+                        <tr id="emptyMessage">
+                            <td colspan="3" class="text-gray-500 italic text-center py-4">No hay datos recopilados aún.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <textarea id="csvOutput" class="hidden"></textarea>
+    </div>
+
+    <!-- JavaScript para la lógica de la aplicación -->
+    <script type="module">
+        // Obtener elementos del DOM
+        const video = document.getElementById('videoElement');
+        const canvas = document.getElementById('canvasElement');
+        const captureButton = document.getElementById('captureButton');
+        const productNameInput = document.getElementById('productNameInput');
+        const oldPriceInput = document.getElementById('oldPriceInput');
+        const newPriceInput = document.getElementById('newPriceInput');
+        const addToListButton = document.getElementById('addToListButton');
+        const priceTableBody = document.getElementById('priceTableBody');
+        const csvOutput = document.getElementById('csvOutput');
+        const copyButton = document.getElementById('copyButton');
+        const downloadButton = document.getElementById('downloadButton');
+        const clearTableButton = document.getElementById('clearTableButton');
+        const emptyMessageRow = document.getElementById('emptyMessage');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const toggleCameraButton = document.getElementById('toggleCameraButton');
+
+        // Variables globales
+        let stream = null;
+        let collectedData = [];
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+        
+        // Función para mostrar mensajes de forma temporal
+        function showMessage(text, type = 'info') {
+            let bgColor = 'bg-blue-500';
+            if (type === 'error') {
+                bgColor = 'bg-red-500';
+            } else if (type === 'success') {
+                bgColor = 'bg-green-500';
+            }
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `fixed inset-0 flex items-center justify-center ${bgColor} bg-opacity-75 text-white p-4 rounded-lg shadow-xl z-50`;
+            messageDiv.innerHTML = `<p>${text}</p>`;
+            document.body.appendChild(messageDiv);
+            setTimeout(() => {
+                document.body.removeChild(messageDiv);
+            }, 3000);
+        }
+
+        // Función para iniciar la cámara
+        async function startCamera() {
+            try {
+                // Solicitar acceso a la cámara del usuario
+                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                video.srcObject = stream;
+                toggleCameraButton.textContent = "Apagar Cámara";
+            } catch (err) {
+                console.error("Error al acceder a la cámara: ", err);
+                showMessage('No se pudo acceder a la cámara. Por favor, revisa tus permisos.', 'error');
+                toggleCameraButton.textContent = "Encender Cámara";
+            }
+        }
+        
+        // Función para detener la cámara
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+                stream = null;
+                toggleCameraButton.textContent = "Encender Cámara";
+            }
+        }
+
+        // Alternar el estado de la cámara
+        toggleCameraButton.addEventListener('click', () => {
+            if (stream) {
+                stopCamera();
+            } else {
+                startCamera();
+            }
+        });
+
+        // Oyente de eventos para el botón de captura
+        captureButton.addEventListener('click', async () => {
+            if (!stream) {
+                showMessage('Por favor, enciende la cámara primero.', 'error');
+                return;
+            }
+
+            // Mostrar el indicador de carga
+            loadingIndicator.classList.remove('hidden');
+            captureButton.disabled = true;
+
+            try {
+                // Obtener las dimensiones del video y dibujar el fotograma en el canvas
+                const context = canvas.getContext('2d');
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                // Convertir la imagen del canvas a una cadena base64
+                const imageDataURL = canvas.toDataURL('image/jpeg', 0.8);
+                const base64Data = imageDataURL.split(',')[1];
+                
+                // Preparar el payload para la API de Gemini
+                const payload = {
+                    contents: [
+                        {
+                            role: "user",
+                            parts: [
+                                { text: "Encuentra el nombre del producto, el precio original y el precio de oferta en la imagen. Solo devuelve los valores numéricos sin símbolos de moneda para los precios. Si no encuentras un valor, usa '0'. Si solo hay un precio, asume que es el precio nuevo. Devuelve la respuesta en formato JSON con las claves 'productName', 'oldPrice' y 'newPrice'." },
+                                {
+                                    inlineData: {
+                                        mimeType: "image/jpeg",
+                                        data: base64Data
+                                    }
+                                }
+                            ]
+                        }
+                    ],
+                    model: "gemini-2.5-flash-preview-05-20",
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                "productName": { "type": "STRING" },
+                                "oldPrice": { "type": "STRING" },
+                                "newPrice": { "type": "STRING" }
+                            }
+                        }
+                    }
+                };
+                
+                // Retroceso exponencial para llamadas a la API
+                let response;
+                let attempt = 0;
+                const maxAttempts = 5;
+
+                while (attempt < maxAttempts) {
+                    try {
+                        response = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (response.status !== 429) { // 429 es "Too Many Requests"
+                            break;
+                        }
+
+                        const delay = Math.pow(2, attempt) * 1000;
+                        console.log(`Rate limit reached, retrying in ${delay}ms...`);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        attempt++;
+
+                    } catch (error) {
+                        console.error('Fetch error:', error);
+                        break;
+                    }
+                }
+
+                if (!response || !response.ok) {
+                    throw new Error(`API request failed with status: ${response ? response.status : 'N/A'}`);
+                }
+
+                const result = await response.json();
+                const jsonText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parsedData = JSON.parse(jsonText);
+                
+                // Llenar los campos de entrada con los datos extraídos
+                productNameInput.value = parsedData.productName || '';
+                oldPriceInput.value = parsedData.oldPrice || '0';
+                newPriceInput.value = parsedData.newPrice || '0';
+                
+                // Habilitar el botón "Add" si se encontró al menos un precio o un nombre
+                if (productNameInput.value !== '' || parseFloat(parsedData.oldPrice) > 0 || parseFloat(parsedData.newPrice) > 0) {
+                    addToListButton.classList.remove('opacity-0', 'pointer-events-none');
+                } else {
+                    showMessage('No se encontraron datos válidos en la imagen.', 'error');
+                }
+
+            } catch (error) {
+                console.error("Error during data extraction:", error);
+                showMessage('Ocurrió un error al procesar la imagen.', 'error');
+            } finally {
+                // Ocultar el indicador de carga y volver a habilitar el botón
+                loadingIndicator.classList.add('hidden');
+                captureButton.disabled = false;
+            }
+        });
+
+        // Oyente de eventos para el botón "Add"
+        addToListButton.addEventListener('click', () => {
+            const productName = productNameInput.value;
+            const oldPrice = oldPriceInput.value;
+            const newPrice = newPriceInput.value;
+
+            if (productName || oldPrice || newPrice) {
+                collectedData.push({ name: productName, oldPrice: oldPrice, newPrice: newPrice });
+                updateUI();
+                productNameInput.value = ''; // Limpiar campo
+                oldPriceInput.value = ''; // Limpiar campo
+                newPriceInput.value = ''; // Limpiar campo
+                addToListButton.classList.add('opacity-0', 'pointer-events-none');
+            }
+        });
+        
+        // Función para actualizar la tabla
+        function updateUI() {
+            if (collectedData.length > 0) {
+                emptyMessageRow.classList.add('hidden');
+            } else {
+                emptyMessageRow.classList.remove('hidden');
+            }
+
+            // Limpiar la tabla antes de volver a llenarla
+            priceTableBody.innerHTML = '';
+            
+            // Volver a agregar el mensaje vacío si no hay datos
+            if (collectedData.length === 0) {
+                priceTableBody.appendChild(emptyMessageRow);
+            }
+            
+            collectedData.forEach(item => {
+                const newRow = document.createElement('tr');
+                newRow.className = 'bg-white border-b hover:bg-gray-50';
+                newRow.innerHTML = `
+                    <td class="px-2 py-2 text-sm text-gray-800">${item.name || 'N/A'}</td>
+                    <td class="px-2 py-2 text-sm text-gray-800">$${item.oldPrice}</td>
+                    <td class="px-2 py-2 text-sm text-gray-800">$${item.newPrice}</td>
+                `;
+                priceTableBody.appendChild(newRow);
+            });
+        }
+
+        // Oyente de eventos para el botón "Copiar al Portapapeles"
+        copyButton.addEventListener('click', () => {
+            if (collectedData.length === 0) {
+                showMessage('No hay datos para copiar.', 'info');
+                return;
+            }
+
+            // Usar punto y coma como delimitador
+            const csvHeader = 'Nombre del Producto;Precio Anterior;Precio Nuevo\n';
+            const csvBody = collectedData.map(item => `${item.name || ''};${item.oldPrice};${item.newPrice}`).join('\n');
+            const csvData = csvHeader + csvBody;
+            
+            navigator.clipboard.writeText(csvData).then(() => {
+                copyButton.textContent = '¡Copiado!';
+                setTimeout(() => {
+                    copyButton.textContent = 'Copiar';
+                }, 2000);
+            }).catch(err => {
+                console.error('Error al copiar: ', err);
+                const tempTextarea = document.createElement('textarea');
+                tempTextarea.value = csvData;
+                document.body.appendChild(tempTextarea);
+                tempTextarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempTextarea);
+
+                copyButton.textContent = '¡Copiado!';
+                setTimeout(() => {
+                    copyButton.textContent = 'Copiar';
+                }, 2000);
+            });
+        });
+
+        // Oyente de eventos para el botón "Descargar como CSV"
+        downloadButton.addEventListener('click', () => {
+            if (collectedData.length === 0) {
+                showMessage('No hay datos para descargar.', 'info');
+                return;
+            }
+            
+            // Usar punto y coma como delimitador
+            const csvHeader = 'Nombre del Producto;Precio Anterior;Precio Nuevo\n';
+            const csvBody = collectedData.map(item => `${item.name || ''};${item.oldPrice};${item.newPrice}`).join('\n');
+            const csvData = csvHeader + csvBody;
+
+            const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", "precios_extraidos.csv");
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+
+        // Oyente de eventos para el botón "Borrar Todo"
+        clearTableButton.addEventListener('click', () => {
+            if (collectedData.length > 0) {
+                collectedData = [];
+                updateUI();
+                showMessage('La tabla se ha borrado con éxito.', 'success');
+            } else {
+                showMessage('La tabla ya está vacía.', 'info');
+            }
+        });
+
+        // Iniciar la cámara automáticamente al cargar la página
+        window.onload = startCamera;
+    </script>
+
+</body>
+</html>
